@@ -22,6 +22,15 @@ jobs:
         with:
           gradle-version: '8.9'
 
+      - name: Download SenseVoice model into assets
+        run: |
+          mkdir -p app/src/main/assets/sensevoice
+          curl -L --retry 3 -o app/src/main/assets/sensevoice/tokens.txt \
+            https://huggingface.co/csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17/resolve/main/tokens.txt
+          curl -L --retry 3 -o app/src/main/assets/sensevoice/model.int8.onnx \
+            https://huggingface.co/csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17/resolve/main/model.int8.onnx
+          ls -la app/src/main/assets/sensevoice
+
       - name: Build debug APK
         run: gradle assembleDebug --no-daemon
 

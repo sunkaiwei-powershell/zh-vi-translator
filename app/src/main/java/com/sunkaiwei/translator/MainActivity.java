@@ -223,15 +223,46 @@ public class MainActivity extends Activity {
     }
 
     private void loadModel() {
-        final File dir = modelDir();
-        final File model = new File(dir, "model.int8.onnx");
-        final File tokens = new File(dir, "tokens.txt");
-        if (!model.exists() || !tokens.exists()) {
-            talk.setText("缺少语音模型");
-            sub.setText("把 model.int8.onnx 和 tokens.txt 放进:\n"
-                    + dir.getAbsolutePath());
+        final File ext = modelDir();
+        final File em = new File(ext, "model.int8.onnx");
+        final File et = new File(ext, "tokens.txt");
+        if (em.exists() && et.exists()) {
+            initRecognizer(em, et);
             return;
         }
+        final File inner = new File(getFilesDir(), "sensevoice");
+        final File im = new File(inner, "model.int8.onnx");
+        final File it = new File(inner, "tokens.txt");
+        if (im.exists() && it.exists()) {
+            initRecognizer(im, it);
+            return;
+        }
+        sub.setText("首次启动，正在释放内置模型…");
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    copyAssetDir("sensevoice", inner);
+                    runOnUiThread(new Runnable() {
+                        @Override
+                        public void run() {
+                            sub.setText("内置模型已释放，加载中…");
+                            initRecognizer(im, it);
+                        }
+                    });
+                } catch (final Exception e) {
+                    runOnUiThread(new Runnable() {
+                        @Override
+                        public void run() {
+                            sub.setText("释放内置模型失败: " + e.getMessage());
+                        }
+                    });
+                }
+            }
+        }).start();
+    }
+
+    private void initRecognizer(final File model, final File tokens) {
         new Thread(new Runnable() {
             @Override
             public void run() {
@@ -273,6 +304,27 @@ public class MainActivity extends Activity {
                 }
             }
         }).start();
+    }
+
+    private void copyAssetDir(String assetPath, File dest) throws java.io.IOException {
+        String[] list = getAssets().list(assetPath);
+        if (list == null || list.length == 0) {
+            dest.getParentFile().mkdirs();
+            InputStream in = getAssets().open(assetPath);
+            FileOutputStream out = new FileOutputStream(dest);
+            byte[] buf = new byte[65536];
+            int n;
+            while ((n = in.read(buf)) > 0) {
+                out.write(buf, 0, n);
+            }
+            in.close();
+            out.close();
+            return;
+        }
+        dest.mkdirs();
+        for (String name : list) {
+            copyAssetDir(assetPath + "/" + name, new File(dest, name));
+        }
     }
 
     private void startRec() {
