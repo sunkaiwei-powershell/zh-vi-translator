@@ -31,6 +31,8 @@ import java.io.File;
 import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.io.InputStreamReader;
+import java.net.HttpURLConnection;
+import java.net.URL;
 import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
@@ -85,14 +87,14 @@ public class MainActivity extends Activity {
         root.addView(talk, lp);
 
         Button importBtn = new Button(this);
-        importBtn.setText("导入模型（先选 model 再选 tokens）");
+        importBtn.setText("下载语音模型（239MB，需 WiFi）");
         root.addView(importBtn, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT));
         importBtn.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                pickModelFile();
+                downloadModel();
             }
         });
         talk.setOnClickListener(new View.OnClickListener() {
@@ -368,6 +370,72 @@ public class MainActivity extends Activity {
 
     private static final int REQ_PICK_MODEL = 3001;
     private static final int REQ_PICK_TOKENS = 3002;
+    private static final String MIRROR =
+            "https://hf-mirror.com/csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17/resolve/main/";
+
+    private void downloadModel() {
+        final File dir = modelDir();
+        dir.mkdirs();
+        sub.setText("连接下载源…");
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    downloadFile(MIRROR + "tokens.txt", new File(dir, "tokens.txt"));
+                    downloadFile(MIRROR + "model.int8.onnx", new File(dir, "model.int8.onnx"));
+                    runOnUiThread(new Runnable() {
+                        @Override
+                        public void run() {
+                            sub.setText("下载完成，加载模型中…");
+                            loadModel();
+                        }
+                    });
+                } catch (final Exception e) {
+                    runOnUiThread(new Runnable() {
+                        @Override
+                        public void run() {
+                            sub.setText("下载失败: " + e.getMessage());
+                        }
+                    });
+                }
+            }
+        }).start();
+    }
+
+    private void downloadFile(String urlStr, File dest) throws Exception {
+        HttpURLConnection c = (HttpURLConnection) new URL(urlStr).openConnection();
+        c.setConnectTimeout(20000);
+        c.setReadTimeout(60000);
+        c.setRequestProperty("User-Agent", "Mozilla/5.0");
+        c.connect();
+        int total = c.getContentLength();
+        InputStream in = c.getInputStream();
+        FileOutputStream out = new FileOutputStream(dest);
+        byte[] buf = new byte[65536];
+        int n;
+        long done = 0;
+        int lastPct = -1;
+        while ((n = in.read(buf)) > 0) {
+            out.write(buf, 0, n);
+            done += n;
+            if (total > 0) {
+                final int pct = (int) (done * 100 / total);
+                if (pct != lastPct && pct % 2 == 0) {
+                    lastPct = pct;
+                    final String name = dest.getName();
+                    runOnUiThread(new Runnable() {
+                        @Override
+                        public void run() {
+                            sub.setText(name + " 下载中 " + pct + "%");
+                        }
+                    });
+                }
+            }
+        }
+        in.close();
+        out.close();
+        c.disconnect();
+    }
 
     private void pickModelFile() {
         sub.setText("请选择 model.int8.onnx");
