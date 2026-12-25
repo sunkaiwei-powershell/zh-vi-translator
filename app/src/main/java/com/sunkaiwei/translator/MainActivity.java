@@ -381,22 +381,27 @@ public class MainActivity extends Activity {
         }
     }
 
-    private void copyUriToFile(Uri uri, File dest, final Runnable onDone) {
-        try {
-            dest.getParentFile().mkdirs();
-            InputStream in = getContentResolver().openInputStream(uri);
-            FileOutputStream out = new FileOutputStream(dest);
-            byte[] buf = new byte[65536];
-            int n;
-            while ((n = in.read(buf)) > 0) {
-                out.write(buf, 0, n);
+    private void copyUriToFile(final Uri uri, final File dest, final Runnable onDone) {
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    dest.getParentFile().mkdirs();
+                    InputStream in = getContentResolver().openInputStream(uri);
+                    FileOutputStream out = new FileOutputStream(dest);
+                    byte[] buf = new byte[65536];
+                    int n;
+                    while ((n = in.read(buf)) > 0) {
+                        out.write(buf, 0, n);
+                    }
+                    in.close();
+                    out.close();
+                } catch (Exception e) {
+                    android.util.Log.e("TRANS", "copy err", e);
+                }
+                runOnUiThread(onDone);
             }
-            in.close();
-            out.close();
-        } catch (Exception e) {
-            android.util.Log.e("TRANS", "copy err", e);
-        }
-        runOnUiThread(onDone);
+        }).start();
     }
 
     @Override
