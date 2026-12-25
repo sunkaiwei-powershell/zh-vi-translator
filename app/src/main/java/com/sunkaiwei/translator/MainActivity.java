@@ -27,6 +27,7 @@ public class MainActivity extends Activity {
 
     private TextView zhText;
     private TextView viText;
+    private TextView netText;
     private TextView sub;
     private EditText input;
     private TextToSpeech tts;
@@ -112,6 +113,22 @@ public class MainActivity extends Activity {
         viText.setTextSize(28);
         viText.setTextColor(0xFF0A6B3D);
         root.addView(viText);
+
+        TextView netLabel = new TextView(this);
+        netLabel.setText("网络参考（跳过不看也行）");
+        netLabel.setTextSize(12);
+        netLabel.setTextColor(0xFF999999);
+        LinearLayout.LayoutParams lpNet = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT);
+        lpNet.topMargin = 18;
+        root.addView(netLabel, lpNet);
+
+        netText = new TextView(this);
+        netText.setText("");
+        netText.setTextSize(16);
+        netText.setTextColor(0xFF777777);
+        root.addView(netText);
 
         LinearLayout btnRow = new LinearLayout(this);
         btnRow.setOrientation(LinearLayout.HORIZONTAL);
@@ -267,6 +284,7 @@ public class MainActivity extends Activity {
         String local = translateOffline(text);
         boolean localBad = local.startsWith("（词库中没有");
         viText.setText(local);
+        netText.setText("");
         if (!localBad) {
             lastVi = local.replace("\n\n（离线词典直译，仅供参考）", "");
         }
@@ -310,12 +328,12 @@ public class MainActivity extends Activity {
                 runOnUiThread(new Runnable() {
                     @Override
                     public void run() {
-                        if (r != null && looksVietnamese(r)) {
-                            viText.setText(r);
-                            lastVi = r;
-                            sub.setText("词库 " + dict.size() + " 条 · 已联网翻译");
+                        if (r != null && looksVietnamese(r) && !r.equals(lastVi)) {
+                            netText.setText(r);
+                            sub.setText("词库 " + dict.size() + " 条 · 网络参考已更新");
                         } else {
-                            sub.setText("词库 " + dict.size() + " 条 · 网络翻译不可用，显示离线结果");
+                            netText.setText("");
+                            sub.setText("词库 " + dict.size() + " 条 · 只用离线结果");
                         }
                     }
                 });
