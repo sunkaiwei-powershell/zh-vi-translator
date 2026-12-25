@@ -12,13 +12,7 @@ import android.widget.TextView;
 import android.widget.Toast;
 
 import java.io.BufferedReader;
-import java.io.ByteArrayOutputStream;
-import java.io.FileOutputStream;
-import java.io.InputStream;
 import java.io.InputStreamReader;
-import java.net.HttpURLConnection;
-import java.net.URL;
-import java.net.URLEncoder;
 import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
@@ -27,7 +21,6 @@ public class MainActivity extends Activity {
 
     private TextView zhText;
     private TextView viText;
-    private TextView netText;
     private TextView sub;
     private EditText input;
     private TextToSpeech tts;
@@ -48,12 +41,12 @@ public class MainActivity extends Activity {
         root.setPadding(48, 72, 48, 48);
 
         TextView title = new TextView(this);
-        title.setText("中越随身翻译");
+        title.setText("中越随身翻译（离线）");
         title.setTextSize(24);
         root.addView(title);
 
         sub = new TextView(this);
-        sub.setText("词库 " + dict.size() + " 条 · 输入中文点翻译");
+        sub.setText("词库 " + dict.size() + " 条 · 完全离线");
         sub.setTextSize(12);
         sub.setTextColor(0xFF888888);
         root.addView(sub);
@@ -114,22 +107,6 @@ public class MainActivity extends Activity {
         viText.setTextColor(0xFF0A6B3D);
         root.addView(viText);
 
-        TextView netLabel = new TextView(this);
-        netLabel.setText("网络参考（跳过不看也行）");
-        netLabel.setTextSize(12);
-        netLabel.setTextColor(0xFF999999);
-        LinearLayout.LayoutParams lpNet = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT);
-        lpNet.topMargin = 18;
-        root.addView(netLabel, lpNet);
-
-        netText = new TextView(this);
-        netText.setText("");
-        netText.setTextSize(16);
-        netText.setTextColor(0xFF777777);
-        root.addView(netText);
-
         LinearLayout btnRow = new LinearLayout(this);
         btnRow.setOrientation(LinearLayout.HORIZONTAL);
         LinearLayout.LayoutParams lp3 = new LinearLayout.LayoutParams(
@@ -162,6 +139,16 @@ public class MainActivity extends Activity {
         });
         btnRow.addView(clear, new LinearLayout.LayoutParams(0,
                 LinearLayout.LayoutParams.WRAP_CONTENT, 1));
+
+        TextView hint = new TextView(this);
+        hint.setText("词条级翻译：单词和常用短句最准；长句会逐词拼接，供对方意会。");
+        hint.setTextSize(12);
+        hint.setTextColor(0xFF999999);
+        LinearLayout.LayoutParams lp4 = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT);
+        lp4.topMargin = 20;
+        root.addView(hint, lp4);
 
         ScrollView scroll = new ScrollView(this);
         scroll.addView(root);
@@ -250,95 +237,18 @@ public class MainActivity extends Activity {
             return "（词库中没有这句）";
         }
         if (unknown * 2 > t.length()) {
-            return out + "\n\n（离线词典直译，仅供参考）";
+            return out + "\n\n（逐词拼接，仅供参考）";
         }
         return out;
     }
 
-    private boolean looksVietnamese(String s) {
-        if (s == null) {
-            return false;
+    private void translate(String text) {
+        String out = translateOffline(text);
+        viText.setText(out);
+        if (!out.startsWith("（词库中没有")) {
+            lastVi = out.replace("\n\n（逐词拼接，仅供参考）", "");
         }
-        String t = s.trim();
-        if (t.length() == 0 || t.length() > 200) {
-            return false;
-        }
-        boolean hasLatin = false;
-        for (int i = 0; i < t.length(); i++) {
-            char c = t.charAt(i);
-            if (c >= 0x4E00 && c <= 0x9FFF) {
-                return false;
-            }
-            if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
-                    || (c >= 0x00C0 && c <= 0x1EF9)) {
-                hasLatin = true;
-            }
-            if (c == '\uFFFD') {
-                return false;
-            }
-        }
-        return hasLatin;
-    }
-
-    private void translate(final String text) {
-        String local = translateOffline(text);
-        boolean localBad = local.startsWith("（词库中没有");
-        viText.setText(local);
-        netText.setText("");
-        if (!localBad) {
-            lastVi = local.replace("\n\n（离线词典直译，仅供参考）", "");
-        }
-        sub.setText("翻译中…");
-        new Thread(new Runnable() {
-            @Override
-            public void run() {
-                String remote = null;
-                try {
-                    String url = "https://api.mymemory.translated.net/get?q="
-                            + URLEncoder.encode(text, "UTF-8")
-                            + "&langpair=zh-CN|vi";
-                    HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
-                    c.setConnectTimeout(8000);
-                    c.setReadTimeout(8000);
-                    c.setRequestProperty("User-Agent", "Mozilla/5.0");
-                    InputStream in = c.getInputStream();
-                    ByteArrayOutputStream bo = new ByteArrayOutputStream();
-                    byte[] b = new byte[8192];
-                    int n;
-                    while ((n = in.read(b)) > 0) {
-                        bo.write(b, 0, n);
-                    }
-                    in.close();
-                    String json = bo.toString("UTF-8");
-                    int i = json.indexOf("\"translatedText\":\"");
-                    if (i >= 0) {
-                        int s = i + "\"translatedText\":\"".length();
-                        int e = json.indexOf("\"", s);
-                        if (e > s) {
-                            remote = json.substring(s, e)
-                                    .replace("&quot;", "\"")
-                                    .replace("&#39;", "'")
-                                    .replace("&amp;", "&");
-                        }
-                    }
-                } catch (Exception e) {
-                    android.util.Log.e("TRANS", "net err", e);
-                }
-                final String r = remote;
-                runOnUiThread(new Runnable() {
-                    @Override
-                    public void run() {
-                        if (r != null && looksVietnamese(r) && !r.equals(lastVi)) {
-                            netText.setText(r);
-                            sub.setText("词库 " + dict.size() + " 条 · 网络参考已更新");
-                        } else {
-                            netText.setText("");
-                            sub.setText("词库 " + dict.size() + " 条 · 只用离线结果");
-                        }
-                    }
-                });
-            }
-        }).start();
+        sub.setText("词库 " + dict.size() + " 条 · 完全离线");
     }
 
     private void speakVi() {
