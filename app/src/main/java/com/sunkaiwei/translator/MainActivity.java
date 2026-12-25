@@ -2,10 +2,12 @@ package com.sunkaiwei.translator;
 
 import android.Manifest;
 import android.app.Activity;
+import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.media.AudioFormat;
 import android.media.AudioRecord;
 import android.media.MediaRecorder;
+import android.net.Uri;
 import android.os.Bundle;
 import android.speech.tts.TextToSpeech;
 import android.view.View;
@@ -26,6 +28,8 @@ import com.k2fsa.sherpa.onnx.OfflineStream;
 import java.io.BufferedReader;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
+import java.io.FileOutputStream;
+import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.util.HashMap;
 import java.util.Locale;
@@ -79,6 +83,18 @@ public class MainActivity extends Activity {
                 LinearLayout.LayoutParams.MATCH_PARENT, 180);
         lp.topMargin = 36;
         root.addView(talk, lp);
+
+        Button importBtn = new Button(this);
+        importBtn.setText("导入模型（先选 model 再选 tokens）");
+        root.addView(importBtn, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT));
+        importBtn.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                pickModelFile();
+            }
+        });
         talk.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -347,6 +363,69 @@ public class MainActivity extends Activity {
         if (req == REQ_AUDIO_PERM && results.length > 0
                 && results[0] == PackageManager.PERMISSION_GRANTED) {
             startRec();
+        }
+    }
+
+    private static final int REQ_PICK_MODEL = 3001;
+    private static final int REQ_PICK_TOKENS = 3002;
+
+    private void pickModelFile() {
+        sub.setText("请选择 model.int8.onnx");
+        Intent i = new Intent(Intent.ACTION_GET_CONTENT);
+        i.setType("*/*");
+        i.addCategory(Intent.CATEGORY_OPENABLE);
+        try {
+            startActivityForResult(i, REQ_PICK_MODEL);
+        } catch (Exception e) {
+            Toast.makeText(this, "没有文件选择器", Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private void copyUriToFile(Uri uri, File dest, final Runnable onDone) {
+        try {
+            dest.getParentFile().mkdirs();
+            InputStream in = getContentResolver().openInputStream(uri);
+            FileOutputStream out = new FileOutputStream(dest);
+            byte[] buf = new byte[65536];
+            int n;
+            while ((n = in.read(buf)) > 0) {
+                out.write(buf, 0, n);
+            }
+            in.close();
+            out.close();
+        } catch (Exception e) {
+            android.util.Log.e("TRANS", "copy err", e);
+        }
+        runOnUiThread(onDone);
+    }
+
+    @Override
+    protected void onActivityResult(int req, int res, Intent data) {
+        super.onActivityResult(req, res, data);
+        if (res != RESULT_OK || data == null || data.getData() == null) {
+            return;
+        }
+        Uri uri = data.getData();
+        if (req == REQ_PICK_MODEL) {
+            sub.setText("正在复制模型…");
+            copyUriToFile(uri, new File(modelDir(), "model.int8.onnx"), new Runnable() {
+                @Override
+                public void run() {
+                    sub.setText("模型已复制，请选择 tokens.txt");
+                    Intent i = new Intent(Intent.ACTION_GET_CONTENT);
+                    i.setType("*/*");
+                    i.addCategory(Intent.CATEGORY_OPENABLE);
+                    startActivityForResult(i, REQ_PICK_TOKENS);
+                }
+            });
+        } else if (req == REQ_PICK_TOKENS) {
+            copyUriToFile(uri, new File(modelDir(), "tokens.txt"), new Runnable() {
+                @Override
+                public void run() {
+                    sub.setText("tokens 已复制，加载模型中…");
+                    loadModel();
+                }
+            });
         }
     }
 
