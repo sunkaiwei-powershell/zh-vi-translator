@@ -28,6 +28,7 @@ public class MainActivity extends Activity {
     private String lastVi = "";
 
     private final Map<String, String> dict = new HashMap<>();
+    private final Map<String, Integer> prio = new HashMap<>();
     private int maxKeyLen = 1;
 
     @Override
@@ -63,8 +64,10 @@ public class MainActivity extends Activity {
         Button translateBtn = new Button(this);
         translateBtn.setText("翻译成越南语");
         translateBtn.setTextSize(20);
+        translateBtn.setMinHeight(160);
         LinearLayout.LayoutParams lp1 = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, 160);
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT);
         root.addView(translateBtn, lp1);
         translateBtn.setOnClickListener(new View.OnClickListener() {
             @Override
@@ -172,14 +175,22 @@ public class MainActivity extends Activity {
                     new InputStreamReader(getAssets().open("dict.tsv"), "UTF-8"));
             String line;
             while ((line = r.readLine()) != null) {
-                int tab = line.indexOf('\t');
-                if (tab <= 0) {
+                String[] parts = line.split("\t", -1);
+                if (parts.length < 2) {
                     continue;
                 }
-                String k = line.substring(0, tab).trim();
-                String v = line.substring(tab + 1).trim();
-                if (k.length() > 0 && v.length() > 0) {
+                String k = parts[0].trim();
+                String v = parts[1].trim();
+                int p = 1;
+                if (parts.length >= 3) {
+                    try {
+                        p = Integer.parseInt(parts[2].trim());
+                    } catch (NumberFormatException ignored) {
+                    }
+                }
+                if (k.length() > 0) {
                     dict.put(k, v);
+                    prio.put(k, p);
                     if (k.length() > maxKeyLen) {
                         maxKeyLen = k.length();
                     }
@@ -191,7 +202,21 @@ public class MainActivity extends Activity {
         }
     }
 
+    private static boolean better(int c, int p, int tk, int bc, int bp, int bt) {
+        if (c != bc) {
+            return c > bc;
+        }
+        if (tk != bt) {
+            return tk < bt;
+        }
+        return p > bp;
+    }
+
     private String translateOffline(String raw) {
+        return translateOffline(raw, 0);
+    }
+
+    private String translateOffline(String raw, int depth) {
         String t = raw.trim();
         String[] punct = {"？", "?", "！", "!", "。", ".", "，", ",", "、", " "};
         for (String p : punct) {
@@ -201,38 +226,93 @@ public class MainActivity extends Activity {
             return "";
         }
         String exact = dict.get(t);
-        if (exact != null) {
+        if (exact != null && exact.length() > 0) {
             return exact;
         }
-        StringBuilder sb = new StringBuilder();
-        int i = 0;
-        int unknown = 0;
-        while (i < t.length()) {
-            String best = null;
-            int bl = 0;
-            int maxLen = Math.min(maxKeyLen, t.length() - i);
+        // 分句：另外/顺便/然后… 各自成句，避免整句语序错乱
+        if (depth < 2) {
+            String[] seps = {"另外", "顺便", "然后", "还有", "而且", "并且"};
+            for (String sep : seps) {
+                int idx = t.indexOf(sep);
+                if (idx > 0 && idx + sep.length() < t.length()) {
+                    String a = translateOffline(t.substring(0, idx), depth + 1);
+                    String b = translateOffline(t.substring(idx + sep.length()), depth + 1);
+                    if (a.length() > 0 && b.length() > 0
+                            && !a.startsWith("（") && !b.startsWith("（")) {
+                        return a + " " + b;
+                    }
+                }
+            }
+        }
+        int n = t.length();
+        // 动态规划分词：优先覆盖字数，其次词数少，再次词典优先级高
+        int[] cov = new int[n + 1];
+        int[] pr = new int[n + 1];
+        int[] tk = new int[n + 1];
+        String[] pickVi = new String[n + 1];
+        int[] pickLen = new int[n + 1];
+        boolean[] pickUnknown = new boolean[n + 1];
+
+        for (int i = n - 1; i >= 0; i--) {
+            int bc = cov[i + 1];
+            int bp = pr[i + 1];
+            int bt = tk[i + 1] + 1;
+            pickVi[i] = null;
+            pickLen[i] = 1;
+            pickUnknown[i] = true;
+            int maxLen = Math.min(maxKeyLen, n - i);
             for (int len = maxLen; len >= 1; len--) {
                 String sub2 = t.substring(i, i + len);
                 String v = dict.get(sub2);
-                if (v != null) {
-                    best = v;
-                    bl = len;
-                    break;
+                if (v == null) {
+                    continue;
+                }
+                Integer pObj = prio.get(sub2);
+                int c = len + cov[i + len];
+                int q = (pObj == null ? 1 : pObj) + pr[i + len];
+                int k = tk[i + len] + 1;
+                if (better(c, q, k, bc, bp, bt)) {
+                    bc = c;
+                    bp = q;
+                    bt = k;
+                    pickVi[i] = v;
+                    pickLen[i] = len;
+                    pickUnknown[i] = false;
                 }
             }
-            if (best != null) {
-                if (sb.length() > 0) {
+            cov[i] = bc;
+            pr[i] = bp;
+            tk[i] = bt;
+        }
+
+        StringBuilder sb = new StringBuilder();
+        int i = 0;
+        int unknown = 0;
+        while (i < n) {
+            String v = pickVi[i];
+            if (pickUnknown[i] || v == null) {
+                sb.append(t.charAt(i));
+                unknown++;
+                i += pickLen[i];
+                continue;
+            }
+            if (v.length() > 0) {
+                if (sb.length() > 0 && sb.charAt(sb.length() - 1) != ' ') {
                     sb.append(" ");
                 }
-                sb.append(best);
-                i += bl;
-            } else {
-                sb.append(t.charAt(i));
-                i++;
-                unknown++;
+                sb.append(v);
             }
+            i += pickLen[i];
         }
         String out = sb.toString().trim();
+        // 越南语形容词后置：gần nhất khách sạn -> khách sạn gần nhất
+        String[] mods = {"gần nhất", "tốt nhất", "rẻ nhất", "nhanh nhất", "đẹp nhất"};
+        for (String m : mods) {
+            if (out.startsWith(m + " ")) {
+                out = out.substring(m.length() + 1) + " " + m;
+                break;
+            }
+        }
         if (out.length() == 0) {
             return "（词库中没有这句）";
         }
