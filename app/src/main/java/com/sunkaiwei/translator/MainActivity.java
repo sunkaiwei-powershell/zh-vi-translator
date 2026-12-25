@@ -102,6 +102,18 @@ public class MainActivity extends Activity {
             public void onClick(View v) {
                 if (recording) {
                     stopRec();
+                } else if (recognizer == null) {
+                    manualInput.requestFocus();
+                    android.view.inputmethod.InputMethodManager imm =
+                            (android.view.inputmethod.InputMethodManager)
+                                    getSystemService(INPUT_METHOD_SERVICE);
+                    if (imm != null) {
+                        imm.showSoftInput(manualInput,
+                                android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT);
+                    }
+                    Toast.makeText(MainActivity.this,
+                            "点输入框，用键盘上的麦克风说话，或直接打字，然后点翻译",
+                            Toast.LENGTH_LONG).show();
                 } else {
                     startRec();
                 }
@@ -254,7 +266,10 @@ public class MainActivity extends Activity {
                     runOnUiThread(new Runnable() {
                         @Override
                         public void run() {
-                            sub.setText("释放内置模型失败: " + e.getMessage());
+                            talk.setText("点这里用输入法说话");
+                            talk.setEnabled(true);
+                            sub.setText("词库 " + dict.size()
+                                    + " 条 · 网络翻译 · 语音用输入法麦克风");
                         }
                     });
                 }
@@ -632,12 +647,59 @@ public class MainActivity extends Activity {
         return out;
     }
 
-    private void translate(String text) {
-        String out = translateOffline(text);
-        viText.setText(out);
-        if (out.length() > 0 && !out.startsWith("（词库中没有")) {
-            lastVi = out.replace("\n\n（离线词典直译，仅供参考）", "");
+    private void translate(final String text) {
+        String local = translateOffline(text);
+        viText.setText(local);
+        if (local.length() > 0 && !local.startsWith("（词库中没有")) {
+            lastVi = local.replace("\n\n（离线词典直译，仅供参考）", "");
         }
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                String remote = null;
+                try {
+                    String url = "https://api.mymemory.translated.net/get?q="
+                            + java.net.URLEncoder.encode(text, "UTF-8")
+                            + "&langpair=zh-CN|vi";
+                    HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
+                    c.setConnectTimeout(8000);
+                    c.setReadTimeout(8000);
+                    c.setRequestProperty("User-Agent", "Mozilla/5.0");
+                    InputStream in = c.getInputStream();
+                    java.io.ByteArrayOutputStream bo = new java.io.ByteArrayOutputStream();
+                    byte[] b = new byte[8192];
+                    int n;
+                    while ((n = in.read(b)) > 0) {
+                        bo.write(b, 0, n);
+                    }
+                    in.close();
+                    String json = bo.toString("UTF-8");
+                    int i = json.indexOf("\"translatedText\":\"");
+                    if (i >= 0) {
+                        int s = i + "\"translatedText\":\"".length();
+                        int e = json.indexOf("\"", s);
+                        if (e > s) {
+                            remote = json.substring(s, e)
+                                    .replace("&quot;", "\"")
+                                    .replace("&#39;", "'")
+                                    .replace("&amp;", "&");
+                        }
+                    }
+                } catch (Exception e) {
+                    android.util.Log.e("TRANS", "net err", e);
+                }
+                if (remote != null && remote.length() > 0) {
+                    final String r = remote;
+                    runOnUiThread(new Runnable() {
+                        @Override
+                        public void run() {
+                            viText.setText(r);
+                            lastVi = r;
+                        }
+                    });
+                }
+            }
+        }).start();
     }
 
     private void speakVi() {
