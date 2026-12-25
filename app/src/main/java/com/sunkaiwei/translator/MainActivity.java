@@ -35,6 +35,9 @@ public class MainActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
 
+        // 保持屏幕常亮，方便长时间对屏展示和传输文件
+        getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+
         loadDict();
 
         LinearLayout root = new LinearLayout(this);
